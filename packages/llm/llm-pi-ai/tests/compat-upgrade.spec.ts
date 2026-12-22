@@ -26,6 +26,13 @@ describe('pi-ai gateway compatibility declarations', () => {
       .toMatchObject({ supportsMaxOutputTokens: false })
   })
 
+  it('preserves the Claude gateway opt-out and refuses it on other protocols', () => {
+    expect(resolved({ supportsMidConvoToolChanges: false }, 'anthropic-messages'))
+      .toMatchObject({ supportsMidConvoToolChanges: false })
+    expect(() => resolved({ supportsMidConvoToolChanges: false })).toThrow(/compat/)
+    expect(() => configured({ supportsMidConvoToolChanges: 'false' }, 'anthropic-messages')).toThrow()
+  })
+
   it.each(['chatTemplateKwargs', 'chatTemplateArgs'])('accepts thinking.budget in %s', (field) => {
     const value = { budget: { $var: 'thinking.budget' } }
     expect(resolved({ [field]: value })).toMatchObject({ [field]: value })
@@ -52,7 +59,7 @@ describe('pi-ai gateway compatibility declarations', () => {
 
   it.each([
     'supportsMidConvoEffort', 'allowedFallbackModels', 'supportsMidConvoSystemMessages',
-    'supportsMidConvoToolAdditions', 'supportsMidConvoToolChanges', 'sessionAffinityFormat',
+    'supportsMidConvoToolAdditions', 'sessionAffinityFormat',
   ])('withholds catalog-owned %s', (field) => {
     expect(() => resolved({ [field]: true }, 'anthropic-messages'))
       .toThrow(/which is not configurable here/)

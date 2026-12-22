@@ -52,7 +52,13 @@ describe('conversation capability mapping', () => {
 
 afterEach(closeMockServers)
 
-async function send(provider: string, modelId: string, options: Omit<GenerateOptions, 'provider' | 'model'>, apiKey = 'fixture-key') {
+async function send(
+  provider: string,
+  modelId: string,
+  options: Omit<GenerateOptions, 'provider' | 'model'>,
+  apiKey = 'fixture-key',
+  compat?: import('../src/config.ts').PiAiCompatProfile,
+) {
   const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'fixture rejection' } }) }])
   const ctx = new Context()
   const runtime = ctx.plugin(LlmRuntime)
@@ -60,7 +66,10 @@ async function send(provider: string, modelId: string, options: Omit<GenerateOpt
     await runtime
     // The serializer requires an API key even though the local server does not authenticate.
     const adapter = new LlmPiAi.PiAiAdapter({
-      profiles: () => resolveProfiles({ [provider]: { baseURL: server.url, apiKeyEnv: 'PI_CONVERSATION_TEST_KEY', transport: 'sse' } }),
+      profiles: () => resolveProfiles({ [provider]: {
+        baseURL: server.url, apiKeyEnv: 'PI_CONVERSATION_TEST_KEY', transport: 'sse',
+        ...compat === undefined ? {} : { compat },
+      } }),
       resolveApiKey: () => Promise.resolve(apiKey),
       auth: memoryAuth(),
     })
@@ -119,6 +128,28 @@ describe('serialized conversation updates', () => {
       ],
       tools: [expect.objectContaining({ name: 'read' }), expect.objectContaining({ name: '__pi_deferred_placeholder__', defer_loading: true })],
     })
+  })
+
+  it('sends current tools, without tool changes in history, when an Anthropic gateway opts out', async () => {
+    const update = createDeveloperMessage({ source: { kind: 'tool-registry' }, content: [
+      { type: 'tool-addition', toolName: added.name },
+      { type: 'tool-removal', toolName: baseline.name },
+    ] })
+    const { requests } = await send('anthropic', 'claude-opus-4-8', {
+      messages: [system('initial'), user('first'), system('updated prompt'), user('next'), update],
+      tools: [{ ...added, deferLoading: true }],
+      toolHistory: { tools: [baseline], updates: [{ messageId: update.id, additions: [added] }] },
+    }, undefined, { supportsMidConvoToolChanges: false })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toHaveProperty('tools', [expect.objectContaining({
+      name: added.name, input_schema: { ...added.parameters, required: [] },
+    })])
+    expect(requests[0]).not.toHaveProperty('tools.0.defer_loading')
+    expect(JSON.stringify(requests[0])).not.toMatch(/tool_addition|tool_removal/)
+    expect(requests[0]).toHaveProperty('messages', [
+      { role: 'user', content: 'first' }, { role: 'user', content: 'next' },
+      { role: 'system', content: [expect.objectContaining({ type: 'text', text: 'updated prompt' })] },
+    ])
   })
 
   it('anchors Anthropic tool updates with a placeholder when every declaration is deferred', async () => {

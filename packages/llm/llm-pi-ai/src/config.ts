@@ -277,6 +277,7 @@ const compatProfile: z<PiAiCompatProfile> = z.object({
   cacheControlFormat: z.union(CACHE_CONTROL_FORMATS),
   supportsLongCacheRetention: z.boolean(),
   supportsEagerToolInputStreaming: z.boolean(),
+  supportsMidConvoToolChanges: z.boolean(),
   supportsCacheControlOnTools: z.boolean(),
   supportsTemperature: z.boolean(),
   forceAdaptiveThinking: z.boolean(),
